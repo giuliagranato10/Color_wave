@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Color Wave</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .game-container {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(10px);
+        }
+
+        .game-canvas {
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+
+        .ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 18px;
+            z-index: 10;
+        }
+
+        .score {
+            margin-bottom: 10px;
+        }
+
+        .lives {
+            color: #ff6b6b;
+        }
+
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: white;
+            display: none;
+            z-index: 20;
+        }
+
+        .game-over h2 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            color: #ff6b6b;
+            text-shadow: 0 0 20px rgba(255, 107, 107, 0.5);
+        }
+
+        .restart-btn {
+            background: linear-gradient(45deg, #ff6b6b, #ffa500);
+            border: none;
+            padding: 15px 30px;
+            border-radius: 50px;
+            color: white;
+            font-size: 18px;
+            cursor: pointer;
+            transition: transform 0.3s ease;
+        }
+
+        .restart-btn:hover {
+            transform: scale(1.1);
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.7);
+            text-align: center;
+            font-size: 14px;
+        }
+
+        .wave {
+            position: absolute;
+            border-radius: 50%;
+            pointer-events: none;
+            opacity: 0.8;
+            animation: pulse 1s infinite alternate;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.1); }
+        }
+
+        .particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas class="game-canvas" id="gameCanvas"></canvas>
+        
+        <div class="ui">
+            <div class="score">Punteggio: <span id="score">0</span></div>
+            <div class="lives">Vite: <span id="lives">❤️❤️❤️</span></div>
+        </div>
+
+        <div class="game-over" id="gameOver">
+            <h2>Game Over!</h2>
+            <p>Punteggio finale: <span id="finalScore">0</span></p>
+            <button class="restart-btn" onclick="restartGame()">Rigioca</button>
+        </div>
+
+        <div class="instructions">
+            Clicca sulle onde colorate per catturarle! Ogni colore vale punti diversi.
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Imposta dimensioni canvas
+        canvas.width = 800;
+        canvas.height = 600;
+
+        let game = {
+            score: 0,
+            lives: 3,
+            waves: [],
+            particles: [],
+            isRunning: true,
+            spawnRate: 0.02,
+            difficulty: 1
+        };
+
+        const colors = [
+            { color: '#ff6b6b', points: 10 },
+            { color: '#4ecdc4', points: 15 },
+            { color: '#45b7d1', points: 20 },
+            { color: '#96ceb4', points: 25 },
+            { color: '#ffa500', points: 30 },
+            { color: '#e056fd', points: 35 }
+        ];
+
+        class Wave {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = canvas.height + 50;
+                this.radius = 20 + Math.random() * 30;
+                this.speed = 1 + Math.random() * 2;
+                this.colorData = colors[Math.floor(Math.random() * colors.length)];
+                this.color = this.colorData.color;
+                this.points = this.colorData.points;
+                this.pulsePhase = Math.random() * Math.PI * 2;
+                this.clicked = false;
+            }
+
+            update() {
+                this.y -= this.speed * game.difficulty;
+                this.pulsePhase += 0.1;
+                
+                // Rimuovi se esce dallo schermo
+                if (this.y + this.radius < 0) {
+                    this.destroy();
+                    if (!this.clicked) {
+                        game.lives--;
+                        updateUI();
+                    }
+                }
+            }
+
+            draw() {
+                const pulseSize = Math.sin(this.pulsePhase) * 5;
+                const currentRadius = this.radius + pulseSize;
+                
+                // Ombra
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 20;
+                
+                // Cerchio principale
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, currentRadius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                
+                // Anello interno
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, currentRadius * 0.6, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                ctx.fill();
+                
+                ctx.shadowBlur = 0;
+            }
+
+            destroy() {
+                const index = game.waves.indexOf(this);
+                if (index > -1) {
+                    game.waves.splice(index, 1);
+                }
+            }
+
+            isClicked(mouseX, mouseY) {
+                const distance = Math.sqrt((mouseX - this.x) ** 2 + (mouseY - this.y) ** 2);
+                return distance <= this.radius;
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 10;
+                this.vy = (Math.random() - 0.5) * 10;
+                this.color = color;
+                this.life = 1;
+                this.decay = 0.02;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.2; // Gravità
+                this.life -= this.decay;
+                
+                if (this.life <= 0) {
+                    const index = game.particles.indexOf(this);
+                    if (index > -1) {
+                        game.particles.splice(index, 1);
+                    }
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function spawnWave() {
+            if (Math.random() < game.spawnRate) {
+                game.waves.push(new Wave());
+            }
+        }
+
+        function createParticles(x, y, color, count = 8) {
+            for (let i = 0; i < count; i++) {
+                game.particles.push(new Particle(x, y, color));
+            }
+        }
+
+        function handleClick(e) {
+            if (!game.isRunning) return;
+            
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            for (let wave of game.waves) {
+                if (wave.isClicked(mouseX, mouseY) && !wave.clicked) {
+                    wave.clicked = true;
+                    game.score += wave.points;
+                    createParticles(wave.x, wave.y, wave.color);
+                    wave.destroy();
+                    updateUI();
+                    break;
+                }
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('score').textContent = game.score;
+            
+            let livesDisplay = '';
+            for (let i = 0; i < game.lives; i++) {
+                livesDisplay += '❤️';
+            }
+            document.getElementById('lives').textContent = livesDisplay;
+
+            if (game.lives <= 0) {
+                gameOver();
+            }
+
+            // Aumenta difficoltà ogni 500 punti
+            game.difficulty = 1 + Math.floor(game.score / 500) * 0.5;
+            game.spawnRate = Math.min(0.02 + Math.floor(game.score / 200) * 0.01, 0.08);
+        }
+
+        function gameOver() {
+            game.isRunning = false;
+            document.getElementById('finalScore').textContent = game.score;
+            document.getElementById('gameOver').style.display = 'block';
+        }
+
+        function restartGame() {
+            game = {
+                score: 0,
+                lives: 3,
+                waves: [],
+                particles: [],
+                isRunning: true,
+                spawnRate: 0.02,
+                difficulty: 1
+            };
+            
+            document.getElementById('gameOver').style.display = 'none';
+            updateUI();
+        }
+
+        function gameLoop() {
+            // Pulisci canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (game.isRunning) {
+                spawnWave();
+                
+                // Aggiorna onde
+                for (let wave of game.waves) {
+                    wave.update();
+                    wave.draw();
+                }
+            }
+            
+            // Aggiorna particelle
+            for (let particle of game.particles) {
+                particle.update();
+                particle.draw();
+            }
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Event listeners
+        canvas.addEventListener('click', handleClick);
+
+        // Inizializza gioco
+        updateUI();
+        gameLoop();
+    </script>
+</body>
+</html>
